@@ -10,6 +10,9 @@ def add_subparsers(subparsers):
         'CreateDecoyDatabase', help='Build a target/decoy protein FASTA database.',
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument('--input-path', required=True, help='Input protein FASTA file.')
+    parser.add_argument('--additional-target-fasta', action='append', default=[],
+                        help='Supplemental target FASTA (e.g. iRT standards). Repeat for'
+                        ' multiple files; each target receives a matching decoy.')
     parser.add_argument('--output-path', required=True, help='Output combined FASTA file.')
     parser.add_argument('--include-crap', action='store_true',
                         help='Add bundled cRAP contaminants and their decoys.')
@@ -28,7 +31,8 @@ def main(args):
     database = DecoyDatabase(
         input_path=args.input_path, output_path=args.output_path,
         include_crap=args.include_crap, decoy_prefix=args.decoy_prefix,
-        contam_prefix=args.contam_prefix, enzyme=args.enzyme)
+        contam_prefix=args.contam_prefix, enzyme=args.enzyme,
+        additional_target_fastas=args.additional_target_fasta)
     counts = database.build()
     for label, count in counts.items():
         logger(f'{label}: {count}')

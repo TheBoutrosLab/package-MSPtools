@@ -4,6 +4,10 @@ All notable changes to MSPtools are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Accept repeatable `--additional-target-fasta` inputs in CreateDecoyDatabase for iRT standards and other supplemental targets, with matching decoys and shared validation.
+
 ### Changed
 
 - Migrate the package license from GPL to BSD 3-Clause and update license documentation and package metadata.

@@ -14,10 +14,11 @@ class DecoyDatabase:
 
     def __init__(
             self, input_path, output_path, include_crap=False, decoy_prefix='DECOY_',
-            contam_prefix='CONTAM_', enzyme=None
+            contam_prefix='CONTAM_', enzyme=None, additional_target_fastas=None
     ):
         self.input_path = Path(input_path)
         self.output_path = Path(output_path)
+        self.additional_target_fastas = [Path(path) for path in additional_target_fastas or []]
         self.include_crap = include_crap
         self.decoy_prefix = decoy_prefix
         self.contam_prefix = contam_prefix
@@ -28,10 +29,11 @@ class DecoyDatabase:
 
     def validate(self):
         """Check paths and settings before opening an output file."""
-        if (self.input_path.resolve() == self.output_path.resolve()
-                or (self.output_path.exists()
-                    and os.path.samefile(self.input_path, self.output_path))):
-            raise ValueError('Input and output paths must differ')
+        for input_path in [self.input_path, *self.additional_target_fastas]:
+            if (input_path.resolve() == self.output_path.resolve()
+                    or (self.output_path.exists()
+                        and os.path.samefile(input_path, self.output_path))):
+                raise ValueError('Input and output paths must differ')
         for label, prefix in (('decoy', self.decoy_prefix),
                               ('contaminant', self.contam_prefix)):
             if not prefix or any(c.isspace() or c == '>' for c in prefix):
@@ -92,6 +94,16 @@ class DecoyDatabase:
             self.counts['Decoys'] += 1
             self.counts['Decoys identical to their target'] += int(sequence == decoy)
 
+    def write_target_file(self, path, output):
+        """Validate a target FASTA and append its targets and decoys."""
+        with path.open(encoding='utf-8') as source:
+            # SeqIO ignores leading non-FASTA text; reject that explicitly.
+            first = next((line for line in source if line.strip()), '')
+            if not first.startswith('>'):
+                raise ValueError(f'Input must be a nonempty protein FASTA file: {path}')
+            source.seek(0)
+            self.write_records(source, output)
+
     def build(self):
         """Write the complete database atomically and return its record tally."""
         self.validate()
@@ -104,13 +116,8 @@ class DecoyDatabase:
                     dir=self.output_path.parent, prefix=f'.{self.output_path.name}.',
                     delete=False) as output:
                 temporary = Path(output.name)
-                with self.input_path.open(encoding='utf-8') as source:
-                    # SeqIO ignores leading non-FASTA text; reject that explicitly.
-                    first = next((line for line in source if line.strip()), '')
-                    if not first.startswith('>'):
-                        raise ValueError('Input must be a nonempty protein FASTA file')
-                    source.seek(0)
-                    self.write_records(source, output)
+                for input_path in [self.input_path, *self.additional_target_fastas]:
+                    self.write_target_file(input_path, output)
                 if self.include_crap:
                     with files('msptools.data').joinpath('crap.fasta').open(
                             encoding='utf-8') as source:

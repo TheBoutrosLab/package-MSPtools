@@ -37,6 +37,25 @@ pyOpenMS whole-protein reversal, preserving an initial methionine (`M`).
 Provide `--enzyme Trypsin` (or another OpenMS enzyme name) to select
 enzyme-specific peptide reversal using the same enzyme as the search.
 Omit `--include-crap` to exclude contaminants.
+
+Use `--additional-target-fasta` to include supplemental targets, such as the
+[Biognosys iRT standards](https://biognosys.com/content/uploads/2021/03/irtfusion.fasta):
+
+```bash
+msptools FASTA CreateDecoyDatabase \
+  --input-path proteins.fasta \
+  --additional-target-fasta irtfusion.fasta \
+  --output-path search-with-irt.fasta \
+  --include-crap
+```
+
+Download the iRT FASTA first, then supply its local path. Repeat
+`--additional-target-fasta` for more files. Supplemental entries retain their
+accessions and descriptions, count as targets, and receive matching decoys using
+the selected enzyme and decoy prefix. They are appended after primary targets,
+before optional cRAP. All inputs share the same validation and duplicate
+accession checks, including collisions with prefixed cRAP entries.
+
 The bundled cRAP snapshot contains 116 proteins; its source, retrieval date, and
 checksum are recorded in [the data notes](msptools/data/README.md).
 Contaminants also receive decoys. Prefixes default to `DECOY_` and `CONTAM_` and

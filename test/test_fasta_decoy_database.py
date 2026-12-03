@@ -126,3 +126,84 @@ def test_cli_defaults_to_protein_mode(tmp_path):
         '--input-path', str(source), '--output-path', str(output)], check=True,
         capture_output=True, text=True)
     assert str(list(SeqIO.parse(output, 'fasta'))[1].seq) == 'MRHGFKEDCA'
+
+
+@pytest.mark.parametrize('enzyme, decoy', [(None, 'RHGFKEDCA'), ('Trypsin', 'EDCAKRHGF')])
+@pytest.mark.parametrize('include_crap', [False, True])
+def test_additional_targets_cli(tmp_path, enzyme, decoy, include_crap):
+    source, output = tmp_path/'input.fa', tmp_path/'output.fa'
+    first, second = tmp_path/'irt.fa', tmp_path/'spike.fa'
+    source.write_text('>PRIMARY\nMACDEKFGHR\n')
+    first.write_text('>IRT kit standard\nACDEKFGHR\n')
+    second.write_text('>SPIKE other standard\nACDEKFGHR\n')
+    command = [sys.executable, '-m', 'msptools.cli', 'FASTA', 'CreateDecoyDatabase',
+               '--input-path', str(source), '--output-path', str(output),
+               '--additional-target-fasta', str(first),
+               '--additional-target-fasta', str(second), '--decoy-prefix', 'REV_']
+    if enzyme is not None:
+        command.extend(['--enzyme', enzyme])
+    if include_crap:
+        command.append('--include-crap')
+    result = subprocess.run(command, check=True, capture_output=True, text=True)
+    records = list(SeqIO.parse(output, 'fasta'))
+    assert [r.id for r in records[:6]] == [
+        'PRIMARY', 'REV_PRIMARY', 'IRT', 'REV_IRT', 'SPIKE', 'REV_SPIKE']
+    assert records[2].description == 'IRT kit standard'
+    assert records[3].description == 'REV_IRT kit standard'
+    assert str(records[2].seq) == str(records[4].seq) == 'ACDEKFGHR'
+    assert str(records[3].seq) == str(records[5].seq) == decoy
+    assert len(records) == (238 if include_crap else 6)
+    assert 'Targets: 3' in result.stdout
+    assert f'Decoys: {119 if include_crap else 3}' in result.stdout
+
+
+@pytest.mark.parametrize('content', [
+    '', 'not FASTA\n', '>\nACDE\n', '>IRT\n', '>IRT\nAC-D\n',
+    '>DECOY_IRT\nACDE\n', '>PRIMARY\nACDE\n',
+    '>IRT\nACDE\n>IRT\nFGHI\n',
+    '>CONTAM_sp|ALBU_BOVIN|\nACDE\n',
+])
+def test_invalid_supplement_preserves_output(tmp_path, content):
+    source, supplement, output = tmp_path/'input.fa', tmp_path/'extra.fa', tmp_path/'output.fa'
+    source.write_text('>PRIMARY\nACDE\n')
+    supplement.write_text(content)
+    output.write_text('keep existing output')
+    with pytest.raises(ValueError):
+        DecoyDatabase(source, output, include_crap=True,
+                      additional_target_fastas=[supplement]).build()
+    assert output.read_text() == 'keep existing output'
+    assert supplement.read_text() == content
+    assert not list(tmp_path.glob('.output.fa.*'))
+
+
+def test_duplicate_accessions_between_supplements(tmp_path):
+    source, output = tmp_path/'input.fa', tmp_path/'output.fa'
+    first, second = tmp_path/'first.fa', tmp_path/'second.fa'
+    source.write_text('>PRIMARY\nACDE\n')
+    first.write_text('>IRT first\nACDE\n')
+    second.write_text('>IRT second\nFGHI\n')
+    with pytest.raises(ValueError, match='Duplicate output accession: IRT'):
+        DecoyDatabase(source, output, additional_target_fastas=[first, second]).build()
+    assert not output.exists()
+
+
+def test_output_cannot_alias_supplement(tmp_path):
+    source, supplement, alias = tmp_path/'input.fa', tmp_path/'extra.fa', tmp_path/'alias.fa'
+    source.write_text('>PRIMARY\nACDE\n')
+    supplement.write_text('>IRT\nFGHI\n')
+    alias.hardlink_to(supplement)
+    for output in (supplement, alias):
+        with pytest.raises(ValueError, match='paths must differ'):
+            DecoyDatabase(source, output, additional_target_fastas=[supplement]).build()
+    assert supplement.read_text() == '>IRT\nFGHI\n'
+
+
+def test_missing_supplement_preserves_output(tmp_path):
+    source, output = tmp_path/'input.fa', tmp_path/'output.fa'
+    source.write_text('>PRIMARY\nACDE\n')
+    output.write_text('keep existing output')
+    with pytest.raises(FileNotFoundError):
+        DecoyDatabase(source, output,
+                      additional_target_fastas=[tmp_path/'missing.fa']).build()
+    assert output.read_text() == 'keep existing output'
+    assert not list(tmp_path.glob('.output.fa.*'))
